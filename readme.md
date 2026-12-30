@@ -75,3 +75,33 @@ Accurate and visually appealing recommendations
 -Include genres, cast weightage, director score
 -Build a hybrid (content + collaborative) model
 -Add search option for movies not in dataset
+
+
+
+9.How to Run
+```
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+streamlit run app.py
+```
+Posters need a free TMDB API key. Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` and add your key, or set the `TMDB_API_KEY` environment variable. Without a key the app still works, but shows no posters.
+
+
+
+10.Project Structure
+-app.py: Streamlit interface
+-recommender.py: data preparation and recommendation logic
+-posters.py: TMDB poster lookup
+-train.py: rebuilds the files in artifacts/ from the CSVs
+-evaluate.py: offline benchmark
+-tests/: run with `pip install -r requirements-dev.txt` and then `pytest`
+-main.ipynb: original exploration (the app no longer uses its output files)
+
+
+
+11.Evaluation
+`python evaluate.py` checks whether films from the same franchise recommend each other (425 queries). Franchises are guessed from titles, which the model does not see. It is a rough proxy that favours sequels, not a measure of user taste.
+-hit@5: 0.920
+-recall@10: 0.912
+-mrr@10: 0.857

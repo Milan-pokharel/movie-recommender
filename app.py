@@ -1,72 +1,40 @@
-import pickle
+import os
+
 import streamlit as st
-import requests
-import numpy as np
-from scipy.sparse import load_npz
-from sklearn.metrics.pairwise import cosine_similarity
+from streamlit.errors import StreamlitSecretNotFoundError
+
+from posters import fetch_posters
+from recommender import Recommender
 
 
-# ------------------------------
-# TMDB Poster Fetch Function
-# ------------------------------
-def fetch_poster(movie_id):
-    url = f"https://api.themoviedb.org/3/movie/{movie_id}?api_key=REMOVED_API_KEY&language=en-US"
-    data = requests.get(url).json()
-    poster_path = data.get('poster_path')
-
-    if poster_path:
-        return "https://image.tmdb.org/t/p/w500/" + poster_path
-    else:
-        return "https://via.placeholder.com/500x750?text=No+Image"
+@st.cache_resource
+def load_model():
+    return Recommender.load()
 
 
-# ------------------------------
-# Recommendation Function
-# ------------------------------
-def recommend(movie):
-    # get index
-    idx = movies[movies['title'] == movie].index[0]
-
-    # TF-IDF vector of selected movie
-    movie_vec = tfidf_matrix[idx]
-
-    # compute similarity ON DEMAND
-    distances = cosine_similarity(movie_vec, tfidf_matrix).flatten()
-
-    # sort
-    similar_indexes = distances.argsort()[::-1][1:6]
-
-    names = []
-    posters = []
-
-    for i in similar_indexes:
-        movie_id = movies.iloc[i].movie_id
-        names.append(movies.iloc[i].title)
-        posters.append(fetch_poster(movie_id))
-
-    return names, posters
+def tmdb_api_key():
+    try:
+        return st.secrets.get("TMDB_API_KEY") or os.environ.get("TMDB_API_KEY")
+    except StreamlitSecretNotFoundError:
+        return os.environ.get("TMDB_API_KEY")
 
 
-# ------------------------------
-# LOAD FILES (VERY SMALL)
-# ------------------------------
-movies = pickle.load(open("movies.pkl", "rb"))
-tfidf_vectorizer = pickle.load(open("tfidf__vectorizer.pkl", "rb"))
-tfidf_matrix = load_npz("tfidf__matrix.npz")
-
-# ------------------------------
-# Streamlit UI
-# ------------------------------
 st.header("Movie Recommender System (TF-IDF Content Based)")
 
-movie_list = movies['title'].values
-selected_movie = st.selectbox("Select a movie", movie_list)
+model = load_model()
+selected = st.selectbox("Select a movie", range(len(model.movies)), format_func=model.label)
 
 if st.button("Show Recommendation"):
-    recommended_movie_names, recommended_movie_posters = recommend(selected_movie)
+    api_key = tmdb_api_key()
+    if not api_key:
+        st.info("Posters are off: set TMDB_API_KEY to show them (see readme).")
 
-    cols = st.columns(5)
-    for i, col in enumerate(cols):
+    results = model.recommend(selected, k=5)
+    posters = fetch_posters(results["movie_id"], api_key)
+    for col, position, poster in zip(st.columns(5), results.index, posters):
         with col:
-            st.text(recommended_movie_names[i])
-            st.image(recommended_movie_posters[i])
+            st.text(model.label(position))
+            if poster:
+                st.image(poster)
+            else:
+                st.caption("No poster available")
