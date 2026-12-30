@@ -53,7 +53,7 @@ For this comparison, the ratings model was trained on ratings from before Octobe
 Requires Python 3.12. The trained model files are included, so no training is needed.
 
 ```bash
-git clone https://github.com/Milan-pokharel/movie-recommendation-system-content-based-.git movie-recommender
+git clone https://github.com/Milan-pokharel/movie-recommender.git
 cd movie-recommender
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
