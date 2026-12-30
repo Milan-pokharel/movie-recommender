@@ -12,6 +12,11 @@ from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 ROOT = Path(__file__).resolve().parent
 ARTIFACTS = ROOT / "artifacts"
 
+# How far one standard deviation of rating, or of log vote count, moves a movie
+# in cosine units. Small on purpose: it reorders close matches and rarely
+# overrides content. Tuned on half of the benchmark queries (see readme).
+QUALITY_WEIGHT = 0.005
+
 _stemmer = PorterStemmer()
 
 
@@ -69,6 +74,22 @@ def build_matrix(tags):
     return vectorizer.fit_transform(tags)
 
 
+def quality_boost(movies, prior_votes=200):
+    """Ranking bonus for well-rated, widely seen movies.
+
+    Ratings are pulled towards the average when there are few votes, so a 10/10
+    from two people does not beat an 8/10 from thousands.
+    """
+    votes, rating = movies["vote_count"], movies["vote_average"]
+    weighted = (votes * rating + prior_votes * rating.mean()) / (votes + prior_votes)
+
+    def standardise(values):
+        spread = values.std()
+        return (values - values.mean()) / spread if spread > 0 else values * 0.0
+
+    return QUALITY_WEIGHT * (standardise(weighted) + standardise(np.log1p(votes))).to_numpy()
+
+
 class Recommender:
     """Finds similar movies. Movies are identified by row position."""
 
@@ -77,6 +98,7 @@ class Recommender:
             raise ValueError(f"{len(movies)} movies but {matrix.shape[0]} matrix rows")
         self.movies = movies.reset_index(drop=True)
         self.matrix = matrix.tocsr()
+        self.boost = quality_boost(self.movies)
 
     @classmethod
     def load(cls, folder=ARTIFACTS):
@@ -95,11 +117,11 @@ class Recommender:
         return row["title"] if pd.isna(row["year"]) else f"{row['title']} ({row['year']})"
 
     def recommend(self, position, k=5):
-        """Return the k most similar movies, best first, with a `score` column."""
+        """Return the k best matches, best first. `score` is content similarity only."""
         if not 0 <= position < len(self.movies):
             raise IndexError(f"No movie at position {position}")
         # Rows are L2-normalised, so the dot product is cosine similarity.
         scores = (self.matrix @ self.matrix[position].T).toarray().ravel()
-        order = np.argsort(-scores, kind="stable")
+        order = np.argsort(-(scores + self.boost), kind="stable")
         best = order[order != position][:k]
         return self.movies.iloc[best].assign(score=scores[best])

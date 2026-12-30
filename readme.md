@@ -101,7 +101,16 @@ Posters need a free TMDB API key. Copy `.streamlit/secrets.toml.example` to `.st
 
 
 11.Evaluation
-`python evaluate.py` checks whether films from the same franchise recommend each other (425 queries). Franchises are guessed from titles, which the model does not see. It is a rough proxy that favours sequels, not a measure of user taste.
--hit@5: 0.920
--recall@10: 0.912
--mrr@10: 0.857
+`python evaluate.py` runs the franchise benchmark. Add `--movielens FOLDER` for the taste benchmark, using the ml-latest-small dataset from https://grouplens.org/datasets/movielens/ (research use only, not included here).
+
+| Version | Franchise hit@5 | Franchise recall@10 | Taste precision@10 | Co-liked@10 |
+|---|---|---|---|---|
+| TF-IDF | 0.920 | 0.912 | 0.059 | 0.091 |
+| TF-IDF + rating and vote count (current) | 0.920 | 0.911 | 0.065 | 0.128 |
+
+-Franchise (425 queries): do films from the same franchise recommend each other? Groups are guessed from titles, which the model does not see. It favours sequels.
+-Taste (877 movies): of 10 recommendations, how many are among the 20 movies most disproportionately liked by the same users?
+-Co-liked: the average share of a movie's fans who also liked each recommendation. It favours popular movies.
+-The ranking weight was tuned on half of the queries. The gain also held on the other half.
+
+Tried and not used: sentence embeddings (all-MiniLM-L6-v2 and bge-small-en-v1.5, small gain for a heavy dependency), a separate cast weight, and a variety step (no consistent gain).
