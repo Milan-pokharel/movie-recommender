@@ -118,7 +118,9 @@ The notebook and the `.pkl` and `.npz` files in the main folder come from the fi
 - Search by description instead of title
 - Personal recommendations from several liked movies
 
-## Data and licences
+## Licence
+
+The code is released under the [MIT License](LICENSE). The data, and model files built from it, are not covered by it and keep their own terms:
 
 - **TMDB:** this product uses the TMDB API but is not endorsed or certified by TMDB. Movie metadata comes from the TMDB 5000 Movie Dataset.
 - **MovieLens:** `artifacts/ratings_similarity.npz` is derived from MovieLens 32M and is for **research use only, not commercial use**. See [the licence notice](artifacts/LICENSE-MOVIELENS.md).
