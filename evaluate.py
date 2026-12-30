@@ -4,18 +4,18 @@ Franchise: checks whether films from the same franchise retrieve each other. Fra
 are guessed from titles, which the model never sees. This is a proxy: it
 rewards finding sequels and does not measure overall user taste.
 
-Taste (optional): uses MovieLens ratings. For each movie, the relevant ones are
-the 20 most disproportionately liked by the same users. Download
-ml-latest-small from https://grouplens.org/datasets/movielens/ and pass its folder.
+Taste (optional): uses MovieLens ratings, split by time. The ratings model is
+retrained on ratings before a cutoff and tested on users who only appeared
+after it. For each movie, the relevant ones are the 20 most disproportionately
+liked by the same test users.
 """
 import argparse
 import re
 from collections import defaultdict
-from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
+from collaborative import build_similarity, count_likes, load_likes
 from recommender import Recommender
 
 
@@ -54,30 +54,19 @@ def evaluate(model):
     }
 
 
-def evaluate_taste(model, folder, min_likes=10, min_shared=4):
-    folder = Path(folder)
-    ratings = pd.read_csv(folder / "ratings.csv").merge(pd.read_csv(folder / "links.csv"), on="movieId")
-    position = {movie_id: i for i, movie_id in enumerate(model.movies["movie_id"])}
-    ratings["position"] = ratings["tmdbId"].map(position)
-    likes = ratings[(ratings["rating"] >= 4) & ratings["position"].notna()]
-
-    liked = np.zeros((likes["userId"].max() + 1, len(model.movies)), dtype="float32")
-    liked[likes["userId"], likes["position"].astype(int)] = 1
-    totals = liked.sum(axis=0)
-    users = liked.any(axis=1).sum()
-
+def evaluate_taste(model, shared, totals, users, min_likes=20, min_shared=5):
+    """Score against co-like counts from users the model has not learned from."""
     precision, co_liked = [], []
     for seed in np.flatnonzero(totals >= min_likes):
-        shared = liked[:, seed] @ liked
-        shared[seed] = 0
+        both = shared[seed]
         # Lift: how much more often both are liked than chance would predict.
-        lift = np.where(shared >= min_shared, shared * users / np.maximum(totals * totals[seed], 1), 0)
+        lift = np.where(both >= min_shared, both * users / np.maximum(totals * totals[seed], 1), 0)
         relevant = {i for i in np.argsort(-lift)[:20] if lift[i] > 1}
         if len(relevant) < 5:
             continue
         found = model.recommend(seed, k=10).index
         precision.append(np.mean([i in relevant for i in found]))
-        co_liked.append(shared[found].mean() / totals[seed])
+        co_liked.append(both[found].mean() / totals[seed])
     return {
         "seeds": len(precision),
         "taste precision@10": float(np.mean(precision)),
@@ -85,14 +74,39 @@ def evaluate_taste(model, folder, min_likes=10, min_shared=4):
     }
 
 
+def split_by_time(likes, first_seen, train_share=0.85):
+    """Return (train, test) likes; test users all joined after the cutoff.
+
+    Half of the later users were used to tune the weights. They are left out.
+    """
+    cutoff = first_seen.quantile(train_share, interpolation="lower")
+    joined_later = likes["user"].map(first_seen) > cutoff
+    used_for_tuning = (likes["user"].astype("int64") * 2654435761 % 2**32) // 7 % 2 == 0
+    return likes[likes["timestamp"] <= cutoff], likes[joined_later & ~used_for_tuning]
+
+
+def report(name, results):
+    print(name)
+    for metric, value in results.items():
+        print(f"  {metric:20s} {value:.3f}" if isinstance(value, float) else f"  {metric:20s} {value}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--movielens", help="folder containing ratings.csv and links.csv")
+    parser.add_argument("--movielens", help="ml-32m folder containing ratings.csv and links.csv")
     args = parser.parse_args()
 
     model = Recommender.load()
-    results = evaluate(model)
-    if args.movielens:
-        results |= evaluate_taste(model, args.movielens)
-    for name, value in results.items():
-        print(f"{name:20s} {value:.3f}" if isinstance(value, float) else f"{name:20s} {value}")
+    content = Recommender.load(with_ratings=False)
+    if not args.movielens:
+        report("Content only", evaluate(content))
+        report("Current model", evaluate(model))
+    else:
+        likes, first_seen = load_likes(args.movielens, model.movies["movie_id"])
+        train, test = split_by_time(likes, first_seen)
+        truth = count_likes(test, len(model.movies))
+        shared, totals, _ = count_likes(train, len(model.movies))
+        # Never score the shipped file here: it has learned from the test users.
+        hybrid = Recommender(content.movies, content.matrix, build_similarity(shared, totals))
+        report("Content only", evaluate(content) | evaluate_taste(content, *truth))
+        report("Hybrid (trained before the cutoff)", evaluate(hybrid) | evaluate_taste(hybrid, *truth))

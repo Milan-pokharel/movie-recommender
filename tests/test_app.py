@@ -36,7 +36,7 @@ def test_last_movie_works():
 
 def test_network_failure_keeps_the_page_up():
     app, _ = run_app(0, side_effect=requests.ConnectionError("offline"))
-    assert [c.value for c in app.caption] == ["No poster available"] * 5
+    assert [c.value for c in app.caption] == ["No poster available"] * 5 + [app.caption[-1].value]
 
 
 def test_missing_key_makes_no_requests():

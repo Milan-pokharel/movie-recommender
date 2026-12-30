@@ -19,7 +19,7 @@ def tmdb_api_key():
         return os.environ.get("TMDB_API_KEY")
 
 
-st.header("Movie Recommender System (TF-IDF Content Based)")
+st.header("Movie Recommender System")
 
 model = load_model()
 selected = st.selectbox("Select a movie", range(len(model.movies)), format_func=model.label)
@@ -38,3 +38,5 @@ if st.button("Show Recommendation"):
                 st.image(poster)
             else:
                 st.caption("No poster available")
+
+st.caption("Uses TMDB movie data and posters, and MovieLens ratings. Not endorsed by TMDB or GroupLens.")

@@ -1,5 +1,5 @@
-1.Movie Recommendation System (Content-Based filtering)
--->This is a content-based movie recommendation system built using the TMDB 5000 Movies Dataset.The goal of the project is to recommend movies similar to a selected movie based on their content (overview, genres, keywords, cast, etc.).
+1.Movie Recommendation System (Hybrid: content + user ratings)
+-->This started as a content-based movie recommendation system and now also learns from user ratings (see section 11). It is built using the TMDB 5000 Movies Dataset.The goal of the project is to recommend movies similar to a selected movie based on their content (overview, genres, keywords, cast, etc.).
 
 
 
@@ -18,7 +18,7 @@ I used two techniques:
 -Gives more meaningful similarity scores
 -Focuses on important words instead of common words
 -Produces much better recommendations
--Our Final system uses TF-IDF
+-Our Final system uses TF-IDF, combined with MovieLens ratings
 
 
 
@@ -73,7 +73,6 @@ Accurate and visually appealing recommendations
 8.Future Improvements
 -Add movie embeddings for more accurate similarity
 -Include genres, cast weightage, director score
--Build a hybrid (content + collaborative) model
 -Add search option for movies not in dataset
 
 
@@ -92,25 +91,44 @@ Posters need a free TMDB API key. Copy `.streamlit/secrets.toml.example` to `.st
 10.Project Structure
 -app.py: Streamlit interface
 -recommender.py: data preparation and recommendation logic
+-collaborative.py: learns which movies are liked by the same people
 -posters.py: TMDB poster lookup
 -train.py: rebuilds the files in artifacts/ from the CSVs
+-train_ratings.py: rebuilds the ratings model from MovieLens (run after train.py)
 -evaluate.py: offline benchmark
 -tests/: run with `pip install -r requirements-dev.txt` and then `pytest`
 -main.ipynb: original exploration (the app no longer uses its output files)
 
 
 
-11.Evaluation
-`python evaluate.py` runs the franchise benchmark. Add `--movielens FOLDER` for the taste benchmark, using the ml-latest-small dataset from https://grouplens.org/datasets/movielens/ (research use only, not included here).
+11.Hybrid Model and Evaluation
+Each candidate movie is scored on three things:
+-Content: TF-IDF similarity of overview, genres, keywords, cast and director
+-Ratings: how often the same people liked both movies, corrected for popularity (11 million likes from MovieLens 32M)
+-Quality: a small bonus for rating and vote count
 
-| Version | Franchise hit@5 | Franchise recall@10 | Taste precision@10 | Co-liked@10 |
-|---|---|---|---|---|
-| TF-IDF | 0.920 | 0.912 | 0.059 | 0.091 |
-| TF-IDF + rating and vote count (current) | 0.920 | 0.911 | 0.065 | 0.128 |
+Movies without enough ratings fall back to content.
+
+| Version | Franchise hit@5 | Taste precision@10 | Co-liked@10 |
+|---|---|---|---|
+| Content only | 0.920 | 0.082 | 0.161 |
+| Hybrid | 0.901 | 0.185 | 0.202 |
 
 -Franchise (425 queries): do films from the same franchise recommend each other? Groups are guessed from titles, which the model does not see. It favours sequels.
--Taste (877 movies): of 10 recommendations, how many are among the 20 movies most disproportionately liked by the same users?
+-Taste (2,309 movies): of 10 recommendations, how many are among the 20 movies most disproportionately liked by the same users?
 -Co-liked: the average share of a movie's fans who also liked each recommendation. It favours popular movies.
--The ranking weight was tuned on half of the queries. The gain also held on the other half.
 
-Tried and not used: sentence embeddings (all-MiniLM-L6-v2 and bge-small-en-v1.5, small gain for a heavy dependency), a separate cast weight, and a variety step (no consistent gain).
+For this table, the ratings model was trained only on ratings before October 2018 and tested on about 15,000 users who joined later. Weights were tuned on a separate group of later users. The model in artifacts/ is trained on all ratings and scores 0.904 on the franchise test.
+
+To reproduce, download ml-32m from https://grouplens.org/datasets/movielens/ and run:
+```
+python train_ratings.py path/to/ml-32m
+python evaluate.py --movielens path/to/ml-32m
+```
+
+Tried and not used: sentence embeddings (all-MiniLM-L6-v2 and bge-small-en-v1.5, small gain for a heavy dependency), a separate cast weight, a variety step (no consistent gain), and ratings alone (best taste score, but franchise hit@5 fell to 0.73).
+
+
+
+12.Data Licence
+artifacts/ratings_similarity.npz is derived from MovieLens and is for research use only, not commercial use. See artifacts/LICENSE-MOVIELENS.md. This product uses the TMDB API but is not endorsed or certified by TMDB.
